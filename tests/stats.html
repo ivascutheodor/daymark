@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Daymark tests</title>
+<pre id="out"></pre>
+<script type="module">
+import { addDays, compare, daysBetween, level, moveTo, reached, secondsByDay, setSteps, snapshot, yearProgress } from "../ui/js/stats.js";
+const results = [];
+const is = (name, got, want) => {
+  const [g, w] = [JSON.stringify(got), JSON.stringify(want)];
+  results.push(g === w ? `ok    ${name}` : `FAIL  ${name}: got ${g}, wanted ${w}`);
+};
+const dates = (r) => r.steps.map((s) => s.date);
+const lc = (date, difficulty, count) => ({ kind: "leetcode", date, difficulty, count });
+const work = (date, hours) => ({ kind: "session", date, seconds: hours * 3600, area: "Maths" });
+const records = [
+  lc("2026-12-22", "easy", 26), lc("2026-12-22", "medium", 29), lc("2027-01-01", "hard", 1), lc("2027-12-31", "hard", 2), lc("2028-01-01", "easy", 5),
+  work("2026-12-31", 2), work("2027-01-01", 3), work("2027-01-01", 1),
+  { kind: "internship", company: "A", steps: [{ name: "Applied", date: "2026-12-22" }, { name: "OA", date: null }, { name: "On-site", date: "2027-02-01" }] },
+  { kind: "internship", company: "B", steps: [{ name: "Applied", date: "2027-03-01" }, { name: "OA", date: null }], closed: "offer", closedAt: "2027-06-01" },
+  { id: "codeforces", kind: "codeforces", history: [{ date: "2027-02-01", rating: 400 }, { date: "2027-05-01", rating: 900 }], solvedByDay: { "2027-01-05": 3 } },
+  { kind: "pages", date: "2027-01-02", pages: 40 }, { kind: "book", date: "2027-01-03", count: 1 },
+];
+const before = compare(records, 2027, "2026-12-25");
+is("before the year starts, both sides match", before.start, before.now);
+is("starting line is what was solved before 1 Jan", before.start.leetcode, 55);
+const mid = compare(records, 2027, "2027-03-01");
+is("1 Jan itself counts as progress", [mid.start.hours, mid.now.hours], [2, 6]);
+is("no rating before the first contest", [mid.start.rating, mid.now.rating], [null, 400]);
+is("internships use the stage at that time", [mid.start.applications, mid.start.advanced, mid.now.applications, mid.now.advanced], [1, 0, 2, 1]);
+const after = compare(records, 2027, "2028-06-01");
+is("a finished year stops at 31 Dec", [after.now.leetcode, after.now.rating], [58, 900]);
+is("the next year starts where it ended", compare(records, 2028, "2028-06-01").start.leetcode, 58);
+is("empty data", snapshot([]).leetcode, 0);
+is("sessions add up per day", secondsByDay(records).get("2027-01-01"), 14400);
+is("levels follow the goal", [0, 0.5, 1, 2, 4, 9].map((h) => level(h * 3600, 4)), [0, 1, 2, 3, 4, 4]);
+is("moving back clears later stages", dates(moveTo(records[8], 1, "2027-04-01")), ["2026-12-22", "2027-04-01", null]);
+is("offers count from the day they came", [mid.now.offers, after.now.offers], [0, 1]);
+is("a new stage keeps the other dates", dates(setSteps(records[8], ["Applied", "OA", "Team screen", "on-site"])), ["2026-12-22", null, null, "2027-02-01"]);
+is("a renamed stage keeps its date", dates(setSteps(records[8], ["Applied", "OA", "Final round"])), ["2026-12-22", null, "2027-02-01"]);
+is("furthest stage", [reached(records[8]), reached({ steps: [] })], [2, -1]);
+is("days cross clock changes", [addDays("2027-03-27", 2), daysBetween("2027-03-01", "2027-04-01")], ["2027-03-29", 31]);
+is("leap year length", daysBetween("2028-01-01", "2029-01-01"), 366);
+is("year progress", [yearProgress(2027, "2026-12-22"), yearProgress(2027, "2027-12-31")], [0, 1]);
+document.getElementById("out").textContent = results.join("\n");
+</script>
