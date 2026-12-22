@@ -1,8 +1,8 @@
 import { invoke, listen } from "./backend.js";
 import { clock, h, hm, timerText } from "./dom.js";
 import {
-  DIFFICULTIES, FIRST_STEPS, addDays, byId, compare, daysBetween, iso, level, moveTo, of, parse,
-  reached, secondsByDay, setSteps, snapshot, yearProgress,
+  DIFFICULTIES, FIRST_STEPS, STARTS, addDays, byId, compare, daysBetween, isStart, iso, level, moveTo, of, parse,
+  reached, secondsByDay, setSteps, snapshot, startChanges, startValue, yearProgress,
 } from "./stats.js";
 
 const AREAS = ["LeetCode", "Codeforces", "Maths", "Internships", "Reading", "Other"];
@@ -100,7 +100,7 @@ function log(records, describe, emptyText) {
   const newest = [...records].sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const rows = (list) => list.map((r) => {
     const [text, value] = describe(r);
-    return h("div", h("span.muted", nice(r.date)), h("span.clip", text), h("span", value), removeButton(r, "entry"));
+    return h("div", h("span.muted", isStart(r) ? "At the start" : nice(r.date)), h("span.clip", text), h("span", value), removeButton(r, "entry"));
   });
   const list = h("div.list.log", rows(newest.slice(0, 20)));
   if (newest.length <= 20) return list;
@@ -260,6 +260,61 @@ const logSolve = (difficulty, label) => add({ kind: "leetcode", difficulty, coun
 const solveButtons = (small) => DIFFICULTIES.map(([d, label]) =>
   h(small ? "button.b.small" : "button.b", { onclick: () => logSolve(d, label) }, `+ ${label}`));
 
+/* ---------- starting numbers ---------- */
+
+// Remembered per laptop, not in the shared data.
+const welcomed = () => localStorage.getItem("welcomed") === "yes";
+const isNew = () => !welcomed() && !state.records.some((r) => r.kind !== "settings");
+const doneWelcome = () => localStorage.setItem("welcomed", "yes");
+
+const startFields = () => h("div.starts", STARTS.map((s) => h("label", s.label,
+  field(s.id, { type: "number", min: 0, max: 1000000, step: 1, value: startValue(state.records, s) || "", placeholder: "0", "aria-label": s.label }))));
+
+async function saveStarts(values) {
+  const { put: changed, remove: gone } = startChanges(state.records, values, today());
+  for (const r of changed) await put(r);
+  for (const r of gone) await invoke("delete_record", { id: r.id });
+}
+
+const newInternship = (company, role = "") => moveTo({
+  id: newId("internship"), kind: "internship", date: today(), company, role, steps: FIRST_STEPS.map((name) => ({ name, date: null })),
+}, 0, today());
+
+const chooseFolder = () => run(async () => {
+  if (!(await invoke("choose_data_dir"))) return;
+  doneWelcome();
+  toast("This laptop now uses that folder");
+});
+
+function welcome() {
+  return [
+    h("section", h("h1", "Welcome to Daymark"),
+      h("p.muted", "Start from zero, or add what you've already done. You can change all of this later in Settings.")),
+    h("form.welcome", {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        run(async () => {
+          await saveStarts(f);
+          for (const name of f.companies.split(",").map((c) => c.trim()).filter(Boolean)) await put(newInternship(name));
+          if (+f.goal !== dailyGoal()) await put({ ...settings(), dailyHours: +f.goal });
+          doneWelcome();
+        });
+      },
+    },
+    h("section", h("h2", "Already done"), startFields()),
+    h("section", h("h2", "Internships you've applied to"),
+      field("companies", { maxlength: 600, placeholder: "Company names, separated by commas" })),
+    h("section", h("h2", "Daily goal"),
+      h("div.row", field("goal", { type: "number", min: 0.5, max: 24, step: 0.5, required: true, value: dailyGoal(), placeholder: "Hours a day" }), h("span.muted", "hours"))),
+    h("div.row", h("button.b.go", "Save and start"),
+      h("button.b", { type: "button", onclick: () => { doneWelcome(); render(); } }, "Start from zero"))),
+    h("section", h("h2", "Already using Daymark on another laptop?"),
+      h("p.muted", "Skip the form and pick the cloud folder you use there."),
+      h("div", h("button.b", { onclick: chooseFolder }, "Choose folder"))),
+  ];
+}
+
 const pages = {
   today() {
     const now = snapshot(state.records);
@@ -352,7 +407,8 @@ const pages = {
     return [
       h("h1", "Problems"),
       h("section",
-        h("div.row.between", h("h2", `LeetCode, ${now.leetcode} solved`)),
+        h("div.row.between", h("h2", `LeetCode, ${now.leetcode} solved`),
+          h("button.x", { onclick: () => go("settings") }, "Edit starting numbers")),
         h("div.figures.three", DIFFICULTIES.map(([d, label]) =>
           h("div", h("span.muted", label), h("div.big", num(now[d])),
             h("div.row", h("button.b.small", { onclick: () => logSolve(d, label) }, "+ 1"))))),
@@ -420,9 +476,7 @@ const pages = {
     h("button.b", "Save stages")));
     return [
       h("h1", "Internships"),
-      form((f) => add(moveTo({
-        kind: "internship", company: f.company.trim(), role: f.role.trim(), steps: FIRST_STEPS.map((name) => ({ name, date: null })),
-      }, 0, today()), `${f.company.trim()} added`),
+      form((f) => add(newInternship(f.company.trim(), f.role.trim()), `${f.company.trim()} added`),
         field("company", { required: true, maxlength: 60, placeholder: "Company", pattern: ".*\\S.*" }),
         field("role", { maxlength: 60, placeholder: "Role (optional)" }),
         h("button.b.go", "Add")),
@@ -459,7 +513,7 @@ const pages = {
       form((f) => add({ kind: "pages", date: f.date, pages: +f.pages }, `${plural(+f.pages, "page")} added`),
         dateField(), field("pages", { type: "number", min: 1, max: 5000, required: true, placeholder: "Pages" }), h("button.b.go", "Add pages")),
       h("section", h("h2", "Log"),
-        log(entries, (r) => (r.kind === "book" ? ["Finished a book", ""] : ["Read", plural(r.pages, "page")]), "Add the pages you read today, even if you never finish the book.")),
+        log(entries, (r) => (r.kind === "book" ? [r.note ?? "Finished a book", plural(r.count, "book")] : [r.note ?? "Read", plural(r.pages, "page")]), "Add the pages you read today, even if you never finish the book.")),
     ];
   },
 
@@ -515,12 +569,27 @@ const pages = {
           onchange: (e) => +e.target.value > 0 && saveSettings({ dailyHours: Math.min(24, +e.target.value) }) }),
         h("span.muted", "hours. A day glows fully once you reach it."))),
       h("section",
+        h("h2", "Starting numbers"),
+        h("p.muted", "What you had done before Daymark. Anything you log is added on top."),
+        h("form.welcome", {
+          onsubmit: (e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.target));
+            run(async () => {
+              await saveStarts(f);
+              toast("Starting numbers saved");
+            });
+          },
+        }, startFields(), h("div", h("button.b", "Save numbers")))),
+      h("section",
+        h("h2", "Internships"),
+        h("p.muted", "Add or delete companies, and set each one's stages, on the Internships page."),
+        h("div", h("button.b", { onclick: () => go("internships") }, "Open Internships"))),
+      h("section",
         h("h2", "Use it on both laptops"),
         h("p.muted", "Pick the same OneDrive, Google Drive or iCloud Drive folder on each laptop. Each one writes its own file there, and Daymark combines them."),
         h("p.small.muted", { style: { overflowWrap: "anywhere" } }, `Data is in ${state.dataDir}`),
-        h("div", h("button.b", { onclick: () => run(async () => {
-          if (await invoke("choose_data_dir")) toast("Data copied to the new folder");
-        }) }, state.synced ? "Change folder" : "Choose folder"))),
+        h("div", h("button.b", { onclick: chooseFolder }, state.synced ? "Change folder" : "Choose folder"))),
     ];
   },
 };
@@ -562,7 +631,7 @@ function render() {
   const link = ([key, label], cls = "button") => h(cls, { "aria-current": key === page && "page", onclick: () => go(key) }, label);
   $("nav").replaceChildren(...PAGES.map((p) => link(p)), link(["settings", "Settings"], "button.end"));
   const scroll = drawnPage === page ? $("main").scrollTop : 0;
-  $("main").replaceChildren(h("div", state.warnings.map((w) => h("p.empty", w)), pages[page]()));
+  $("main").replaceChildren(h("div", state.warnings.map((w) => h("p.empty", w)), page === "today" && isNew() && !state.timer && !state.warnings.length ? welcome() : pages[page]()));
   $("main").scrollTop = scroll;
   $("tip").hidden = true;
   drawnPage = page;

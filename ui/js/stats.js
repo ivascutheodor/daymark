@@ -81,6 +81,35 @@ export function snapshot(records, cutoff = "9999") {
   };
 }
 
+/** What someone had already done before using Daymark. They type these in; nobody starts with any. */
+export const STARTS = [
+  { id: "start-easy", label: "LeetCode easy", field: "count", base: { kind: "leetcode", difficulty: "easy" } },
+  { id: "start-medium", label: "LeetCode medium", field: "count", base: { kind: "leetcode", difficulty: "medium" } },
+  { id: "start-hard", label: "LeetCode hard", field: "count", base: { kind: "leetcode", difficulty: "hard" } },
+  { id: "start-book", label: "Books finished", field: "count", base: { kind: "book" } },
+  { id: "start-pages", label: "Pages read", field: "pages", base: { kind: "pages" } },
+];
+export const isStart = (record) => STARTS.some((s) => s.id === record.id);
+export const startValue = (records, { id, field }) => byId(records, id)?.[field] ?? 0;
+
+/**
+ * The records to save and delete so the starting numbers become `values`.
+ * New ones are dated before this year, so they belong to its starting line
+ * and don't look like progress made in it.
+ */
+export function startChanges(records, values, today) {
+  const put = [];
+  const remove = [];
+  for (const start of STARTS) {
+    const n = Math.max(0, Math.round(+values[start.id] || 0));
+    if (n === startValue(records, start)) continue;
+    const old = byId(records, start.id);
+    if (n === 0) remove.push(old);
+    else put.push({ date: `${+today.slice(0, 4) - 1}-12-31`, note: "Before Daymark", ...old, ...start.base, id: start.id, [start.field]: n });
+  }
+  return { put, remove };
+}
+
 /** The year's starting line next to where things stand now (or stood at its end). */
 export function compare(records, year, today) {
   const start = `${year}-01-01`;

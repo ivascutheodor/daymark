@@ -11,6 +11,8 @@ Every day leaves a mark. A small, dark desktop app for Mac and Windows that show
 
 ## Your data
 
+The app starts empty. On first launch you can start from zero or type in what you've already done, and change it later in **Settings → Starting numbers**.
+
 Nothing you log is stored in this repository. It stays in the app's data folder on your laptop, as readable JSON.
 
 To use two laptops, open **Settings → Choose folder** on each and pick the same OneDrive, Google Drive or iCloud Drive folder. Each laptop writes only its own file, and Daymark combines them.
