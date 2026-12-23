@@ -5,7 +5,7 @@ import {
   reached, secondsByDay, setSteps, snapshot, startChanges, startValue, yearProgress,
 } from "./stats.js";
 
-const AREAS = ["LeetCode", "Codeforces", "Maths", "Internships", "Reading", "Other"];
+const AREAS = ["LeetCode", "Codeforces", "Maths", "Study", "Internships", "Reading", "Other"];
 const PAGES = [
   ["today", "Today"], ["hours", "Hours"], ["problems", "Problems"],
   ["internships", "Internships"], ["books", "Books"], ["year", "Year"],
